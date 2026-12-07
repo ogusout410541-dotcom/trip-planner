@@ -739,8 +739,12 @@ const { createApp, reactive, computed, ref, watch, onMounted, onUnmounted, nextT
 /* ---------- 版とアップデート履歴 ----------
    リリースのたびに APP_VERSION と sw.js の CACHE を同じ番号に上げ、CHANGELOG の先頭に1件足す。
    tag: new=新しい機能 / up=よくなったところ / fix=直したところ。使う人の言葉で書く */
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.4.2';
 const CHANGELOG = [
+  { v: '1.4.2', date: '2026-12-07', title: '「1〜3ホール」を2つの場所に分けていたのを直しました', items: [
+    ['fix', '場所に「国際展示場1〜3ホール」のような数の範囲を書くと、「〜」を「A → B」の区切りと読んで、ありもしない移動の抜けを指摘していました。いまは数字にはさまれた「〜」は区切りにしません'],
+    ['fix', '予算を入れていない旅程を印刷すると、合計の横に「予算 ¥0」と出ていました。画面と同じく、予算を入れたときだけ出します'],
+  ] },
   { v: '1.4.1', date: '2026-10-12', title: '東急新横浜線を JR横浜線と取り違えていたのを直しました', items: [
     ['fix', '新横浜から東急新横浜線に乗る経路を、JR横浜線と取り違えて「大岡山という駅はありません」と出していました。いまは日吉から目黒線へ直通する経路として扱います'],
     ['fix', '会場と最寄り駅のように歩ける距離のときに、電車の乗る駅を会場の名前に書き換える案を出していました。いまは「歩いて約◯分」と添えて、移動を入れる案内にしています'],
@@ -857,6 +861,14 @@ const PLACE_ALIASES = {
   '対馬空港': '対馬やまねこ空港',
   '奄美空港': '奄美大島空港',
 };
+/* 場所欄の「A → B」を地点の並びに分ける。
+   「〜」「~」も区切りに使うが、「ホール1〜3」「1~2番線」のような数の範囲は区切らない
+   （「幕張メッセ 国際展示場1〜3ホール」が「…展示場1」と「3ホール」の2地点に割れていた） */
+const ROUTE_SEP_RE = /\s*(?:→|->|〜|~)\s*/;
+function splitLocation(raw) {
+  const s = String(raw || '').replace(/([0-9０-９])([〜~])(?=[0-9０-９])/g, (m, d, t) => d + (t === '~' ? '\u0001' : '\u0002'));
+  return s.split(ROUTE_SEP_RE).map(x => x.replace(/\u0001/g, '~').replace(/\u0002/g, '〜').trim()).filter(Boolean);
+}
 /* 時刻をきっちり決めなくても困らないカテゴリ。
    宿泊は「泊まる」という事実が要るだけで、何時に部屋へ入るかは決まっていないことが多い。
    ここに入るカテゴリは、時刻が空でも指摘しないし、入力欄も「任意」と断って出す */
@@ -1131,7 +1143,7 @@ createApp({
           /* 旧「番線・行先・駅数」は駅の並びへ移す（入口を2つ持たないため）。
              飛行機だけは便名・行先で表すので、そのまま残す */
           if (!e.route.length && e.type !== 'plane' && (e.platform || e.direction || e.stations)) {
-            const names = String(e.location || '').split(/\s*(?:→|->|〜|~)\s*/).map(t => t.trim()).filter(Boolean);
+            const names = splitLocation(e.location);
             const board = { name: names[0] || '', arrPlatform: '', arrTime: '', depPlatform: e.platform || '',
                             depTime: '', line: '', dest: e.direction || '', stations: e.stations || '' };
             e.route = names.length >= 2
@@ -1404,8 +1416,7 @@ createApp({
     }
 
     /* 「A → B」形式なら地点検索ではなく経路案内を開く */
-    const splitRoute = (loc) =>
-      String(loc || '').split(/\s*(?:→|->|〜|~)\s*/).map(x => x.trim()).filter(Boolean);
+    const splitRoute = (loc) => splitLocation(loc);
     const isRouteText = (loc) => splitRoute(loc).length >= 2;
     const mapUrl = (loc) => {
       if (!loc) return '';
@@ -5844,7 +5855,7 @@ JA眉山GS前|34.03774|134.51314|113
       }
       const raw = String(ev.location || '').trim();
       if (!raw) return '';
-      const parts = raw.split(/\s*(?:→|->|〜|~)\s*/).map(x => x.trim()).filter(Boolean);
+      const parts = splitLocation(raw);
       if (parts.length < 2) return raw;
       return which === 'start' ? parts[0] : parts[parts.length - 1];
     }
@@ -7010,7 +7021,7 @@ JA眉山GS前|34.03774|134.51314|113
         if (st) st.name = name;
       }
       const raw = String(ev.location || '').trim();
-      const parts = raw ? raw.split(/\s*(?:→|->|〜|~)\s*/).map(x => x.trim()).filter(Boolean) : [];
+      const parts = splitLocation(raw);
       if (parts.length >= 2) {
         if (which === 'start') parts[0] = name; else parts[parts.length - 1] = name;
         ev.location = parts.join(' → ');
@@ -8706,7 +8717,7 @@ JA眉山GS前|34.03774|134.51314|113
     let placeTimer = 0;
     watch(() => editing.value && editing.value.location, (v) => {
       const q = String(v || '').trim();
-      if (q.length < 2 || /(→|->|〜|~)/.test(q)) return;      // 「A → B」は地点ではないので引かない
+      if (q.length < 2 || splitLocation(q).length >= 2) return;      // 「A → B」は地点ではないので引かない
       clearTimeout(placeTimer);
       placeTimer = setTimeout(async () => {
         const info = await loadStation(q);
@@ -9926,8 +9937,8 @@ JA眉山GS前|34.03774|134.51314|113
               </div>
             </div>
             <div>
-              <div class="ph-budget-label">合計実績 ／ 予算</div>
-              <div class="ph-budget-val">{{ yen(totalActual) }} <span style="color:#cbd5e1;font-weight:400">/</span> {{ yen(state.totalBudget) }}</div>
+              <div class="ph-budget-label">{{ hasBudget ? '合計実績 ／ 予算' : '合計実績' }}</div>
+              <div class="ph-budget-val">{{ yen(totalActual) }}<template v-if="hasBudget"> <span style="color:#cbd5e1;font-weight:400">/</span> {{ yen(state.totalBudget) }}</template></div>
               <div v-if="totalPaid > 0" class="ph-budget-label" style="margin-top:1px;color:#047857;font-weight:700">
                 支払い済 {{ yen(totalPaid) }} ／ 当日 {{ yen(totalUnpaid) }}
               </div>
@@ -10040,7 +10051,7 @@ JA眉山GS前|34.03774|134.51314|113
 
           <!-- フッター（最後の紙だけ） -->
           <div v-if="pgi === printPages.length - 1" class="ptl-foot">
-            <span>合計実績：{{ yen(totalActual) }}<span v-if="totalPaid > 0">（支払い済 {{ yen(totalPaid) }}／当日 {{ yen(totalUnpaid) }}）</span>　／　予算：{{ yen(state.totalBudget) }}<span v-if="members > 1">　／　1人あたり：{{ yen(perPerson) }}</span></span>
+            <span>合計実績：{{ yen(totalActual) }}<span v-if="totalPaid > 0">（支払い済 {{ yen(totalPaid) }}／当日 {{ yen(totalUnpaid) }}）</span><span v-if="hasBudget">　／　予算：{{ yen(state.totalBudget) }}</span><span v-if="members > 1">　／　1人あたり：{{ yen(perPerson) }}</span></span>
             <!-- ページ番号は1枚のときも幅だけ取っておく（測ったときと刷るときで行の高さを変えないため） -->
             <span class="ptl-foot-time">出力：{{ printTime }}<span :style="printPages.length > 1 ? null : { visibility: 'hidden' }">　（{{ pgi + 1 }}/{{ printPages.length }}）</span></span>
           </div>
@@ -11050,7 +11061,7 @@ JA眉山GS前|34.03774|134.51314|113
               </button>
               <div class="text-[10px] text-slate-400 mt-2.5 leading-relaxed">
                 駅ごとに、着くホーム・出るホーム・乗る列車・乗り換えの時間を書けます。<br>
-                場所欄の「{{ editing.location || 'A → B' }}」から{{ (editing.location || '').match(/→|->|〜|~/) ? '2駅' : '1駅' }}ぶん用意します
+                場所欄の「{{ editing.location || 'A → B' }}」から{{ isRouteText(editing.location) ? '2駅' : '1駅' }}ぶん用意します
               </div>
             </div>
 

@@ -64,6 +64,12 @@ const st = (name, rows) => ({ found: true, name, lines: [...new Set(rows.map(r =
     t.ok(!issues.some(x => x.level === 'error'), '要修正は出ない', issues);
     const chain = issues.find(x => x.type === 'chain');
     t.ok(!!chain && (chain.level === 'info' && !chain.fix && /歩いて約\d+分/.test(chain.msg)), '会場と最寄り駅のあいだは「歩いて約N分」の気づき（電車の乗る駅を会場名に書き換える案は出さない）', chain);
+    // 場所欄の区切り：数の範囲（1〜3ホール）は区切らない。地点どうしの「〜」「~」「→」は区切る
+    const seps = await app(page, (A) => [
+      A.isRouteText('幕張メッセ 国際展示場1〜3ホール'), A.isRouteText('海浜幕張 1~2番線'), A.isRouteText('ホール１〜３'),
+      A.isRouteText('東京〜新大阪'), A.isRouteText('品川~横浜'), A.isRouteText('幕張メッセ 国際展示場1〜3ホール → 海浜幕張駅'),
+    ]);
+    t.eq(seps, [false, false, false, true, true, true], '場所欄の「〜」：数の範囲は区切らず、地点のあいだは区切る');
     t.ok(!page.errors.length && !p2.errors.length, 'エラーなし', [page.errors, p2.errors]);
   } catch (e) { t.ok(false, '例外なく最後まで走る', e.stack); }
   await browser.close();
